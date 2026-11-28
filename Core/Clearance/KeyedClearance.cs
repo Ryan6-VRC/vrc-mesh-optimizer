@@ -114,9 +114,9 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
             using var primClearance = new NativeList<float>(Allocator.Persistent);
             using var nodeClearance = new NativeList<float>(Allocator.Persistent);
             using var entries = new NativeList<Entry>(Allocator.Persistent);
-            // Written element by element, which a using variable forbids, so freed in the finally below.
-            var keyed = new NativeArray<float3>(mesh.Positions, Allocator.Persistent);
-            var moved = new NativeArray<bool>(vertexCount, Allocator.Persistent);
+            // Written element by element, which a using variable forbids, so allocated and freed in the try below.
+            var keyed = default(NativeArray<float3>);
+            var moved = default(NativeArray<bool>);
             using var movedTriangle = new NativeArray<bool>(triangleCount, Allocator.Persistent);
             using var region = new NativeArray<bool>(triangleCount, Allocator.Persistent);
             using var outside = new NativeArray<bool>(triangleCount, Allocator.Persistent);
@@ -124,6 +124,8 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
             using var one = new NativeArray<int>(triangleCount, Allocator.Persistent);
             try
             {
+                keyed = new NativeArray<float3>(mesh.Positions, Allocator.Persistent);
+                moved = new NativeArray<bool>(vertexCount, Allocator.Persistent);
                 result.FrameRange = new NativeArray<int4>(frameCount, allocator);
                 var eps2 = epsilon * epsilon;
                 for (var f = 0; f < frameCount; f++)
@@ -173,8 +175,8 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
             }
             finally
             {
-                keyed.Dispose();
-                moved.Dispose();
+                if (keyed.IsCreated) keyed.Dispose();
+                if (moved.IsCreated) moved.Dispose();
             }
         }
 
@@ -196,7 +198,9 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
             for (var t = 0; t < triangles.Length; t++)
             {
                 var tri = triangles[t];
-                movedTriangle[t] = triangleLayer[t] >= 0 && (moved[tri.x] || moved[tri.y] || moved[tri.z]);
+                // A triangle naming a vertex out of range draws nothing and stands in no surface, so it is in no region.
+                var valid = triangleLayer[t] >= 0 && math.all(tri >= 0) && math.all(tri < keyed.Length);
+                movedTriangle[t] = valid && (moved[tri.x] || moved[tri.y] || moved[tri.z]);
                 outside[t] = !movedTriangle[t];
                 anyMoved |= movedTriangle[t];
             }
@@ -214,7 +218,8 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
             for (var t = 0; t < triangles.Length; t++)
             {
                 outside[t] = !region[t];
-                liveRegion[t] = region[t] && live[t];
+                // A triangle the frame leaves without area stands in no surface, so it has no gap of its own to measure there.
+                liveRegion[t] = region[t] && live[t] && HasArea(keyed, triangles[t]);
                 if (!region[t]) continue;
                 if (first == int.MinValue) first = triangleLayer[t];
                 else if (triangleLayer[t] != first) mixed = true;
@@ -225,6 +230,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
                 reach, Allocator.Persistent);
             using var field = ClearanceField.Measure(keyed, triangles, liveRegion, new ClearanceInput { Surface = surface, TriangleLayer = triangleLayer }, reach,
                 Allocator.Persistent, out _);
+            if (surface.Prims.Length == 0) return false;
             range = new int4(nodes.Length, surface.Nodes.Length, prims.Length, surface.Prims.Length);
             nodes.AddRange(surface.Nodes);
             nodeLayer.AddRange(surface.NodeLayer);
@@ -235,6 +241,9 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
             new EntryJob { Frame = f, Triangles = triangles, LiveRegion = liveRegion, Vertex = field.Vertex, Star = field.Star, Entries = entries }.Run();
             return true;
         }
+
+        static bool HasArea(NativeArray<float3> positions, int3 tri) =>
+            math.lengthsq(math.cross(positions[tri.y] - positions[tri.x], positions[tri.z] - positions[tri.x])) > 0f;
 
         /// <summary>A triangle is in the frame's region when the frame moves it or it lies within the reach of one the frame moves.</summary>
         [BurstCompile(CompileSynchronously = true)]
@@ -250,12 +259,12 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Clearance
 
             public void Execute(int t)
             {
-                if (Moved[t] || TriangleLayer[t] < 0)
+                var tri = Triangles[t];
+                if (Moved[t] || TriangleLayer[t] < 0 || math.any(tri < 0) || math.any(tri >= Positions.Length))
                 {
                     Region[t] = Moved[t];
                     return;
                 }
-                var tri = Triangles[t];
                 // The moved surface is all one layer, 0, and no node is mixed, so a layer no prim carries skips none of it.
                 Region[t] = Surface.TriangleClearance(Positions[tri.x], Positions[tri.y], Positions[tri.z], int.MinValue, Reach) < Reach;
             }
