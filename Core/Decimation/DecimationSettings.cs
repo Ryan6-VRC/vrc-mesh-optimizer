@@ -124,8 +124,9 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
     /// or crosses another layer has no clearance to keep; there a collapse is refused only when it lengthens the line
     /// along which the layers cross.
     ///
-    /// Limits: clearance is measured at rest; in a bend of the rig a collapse is held only to a share of that gap (see
-    /// <see cref="BendSettings.ClearanceShare"/>), and a shape key that moves two layers differently is not checked;
+    /// Limits: clearance is measured at rest and, where a live shape frame acts, in that frame (see <see cref="Keyed"/>),
+    /// whose limits are <see cref="Ryan6Vrc.MeshOptimizer.Core.Clearance.KeyedClearance"/>'s; in a bend of the rig a
+    /// collapse is held only to a share of the rest gap (see <see cref="BendSettings.ClearanceShare"/>);
     /// a pair of layers each with a nearer third layer on its far side (skin, tights, lining, outer) may cross by up to
     /// the sum of the two sides' errors, since each is held only to its share of the smaller gap on its far side and not
     /// of the gap between the pair (ClearanceTests.TwoLayersEachWithANearerLayerBeyond_CrossByNoMoreThanTheirErrors holds that bound on four nested tubes);
@@ -146,7 +147,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
         /// <summary>
         /// The fraction of its clearance a surface may give up; under one half, so two layers each giving up their
         /// share leave the rest between them. The default, 0.4, leaves a fifth of every gap as margin for what the rule
-        /// does not check (poses, shape keys); a smaller share costs markedly more triangles, a larger one saves few.
+        /// does not check (poses); a smaller share costs markedly more triangles, a larger one saves few.
         /// </summary>
         public float Share;
         /// <summary>
@@ -164,10 +165,16 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
         /// crossing.
         /// </summary>
         public float CrossingAllowance;
+        /// <summary>
+        /// On: each live shape frame is a configuration the rule holds too, where the frame acts (see
+        /// <see cref="Ryan6Vrc.MeshOptimizer.Core.Clearance.KeyedClearance"/>). Off, only rest is; kept for measurement and tests.
+        /// </summary>
+        public bool Keyed;
 
         public static ClearanceSettings Default => new ClearanceSettings
         {
             Enabled = true,
+            Keyed = true,
             Share = 0.4f,
             Reach = 0.02f,
             CrossingAllowance = 1e-7f,
