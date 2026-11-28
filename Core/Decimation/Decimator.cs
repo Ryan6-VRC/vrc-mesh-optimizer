@@ -65,6 +65,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
                 var topology = pending.Own(MeshTopology.Build(mesh, excluded, settings.Topology, Allocator.Persistent));
                 var bends = pending.Own(Bends.Build(mesh, rig, settings.Bend, Allocator.Persistent));
                 var field = default(ClearanceField);
+                var keyed = default(KeyedClearance);
                 if (settings.Clearance.Enabled && clearance.IsActive)
                 {
                     var c = settings.Clearance;
@@ -82,6 +83,8 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
                         for (var t = 0; t < live.Length; t++) live[t] = topology.Triangles[t].x >= 0;
                         field = pending.Own(ClearanceField.Measure(mesh.Positions, mesh.Triangles, live, clearance, settings.Clearance.Reach, Allocator.Persistent,
                             out pending.NearVertices));
+                        if (c.Keyed && mesh.Frames.IsCreated && mesh.Frames.Length > 0)
+                            keyed = pending.Own(KeyedClearance.Measure(mesh, live, clearance.TriangleLayer, c.Reach, settings.Topology.DeltaEpsilon, Allocator.Persistent));
                     }
                     finally
                     {
@@ -91,7 +94,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
                 var bank = QuadricBank.Build(mesh, topology, settings, bends, Allocator.Persistent);
                 try
                 {
-                    pending.Start(mesh, topology, ref bank, settings, protection, clearance, field, bends);
+                    pending.Start(mesh, topology, ref bank, settings, protection, clearance, field, keyed, bends);
                 }
                 finally
                 {
@@ -117,7 +120,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
             in Bends bends, Allocator allocator, out CollapseStats stats)
         {
             using var pending = new PendingSequence();
-            pending.Start(mesh, topology, ref bank, settings, protection, clearance, field, bends);
+            pending.Start(mesh, topology, ref bank, settings, protection, clearance, field, default, bends);
             return pending.Finish(allocator, out stats);
         }
     }
@@ -149,10 +152,11 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
 
         /// <summary>Schedules the collapse job over what <see cref="Decimator.Collapse"/> is given, consuming the bank's pool.</summary>
         internal void Start(in EvalMesh mesh, in MeshTopology topology, ref QuadricBank bank,
-            in DecimationSettings settings, in VertexProtection protection, in ClearanceInput clearance, in ClearanceField field, in Bends bends)
+            in DecimationSettings settings, in VertexProtection protection, in ClearanceInput clearance, in ClearanceField field, in KeyedClearance keyed, in Bends bends)
         {
             var active = field.Triangle.IsCreated;
             var none = Own(active ? default : ClearanceSurface.None(Allocator.Persistent));
+            var noKeys = Own(active && keyed.IsCreated ? default : KeyedClearance.None(Allocator.Persistent));
             var triangleLayer = Own(new OptionalArray<int>(active ? clearance.TriangleLayer : default));
             var vertexClearance = Own(new OptionalArray<float>(field.Vertex));
             var triangleClearance = Own(new OptionalArray<float>(field.Triangle));
@@ -212,6 +216,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
                 VertexClearance = vertexClearance.Array,
                 TriangleClearance = triangleClearance.Array,
                 StarClearance = starClearance.Array,
+                Keyed = active && keyed.IsCreated ? keyed : noKeys,
                 Bends = bends,
                 Settings = settings,
                 Steps = _steps,

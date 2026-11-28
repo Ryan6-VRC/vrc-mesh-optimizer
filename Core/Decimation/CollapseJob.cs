@@ -57,6 +57,8 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
         [ReadOnly] public NativeArray<float> StarClearance;
         /// <summary>Per triangle, the least clearance of the source surface it covers; updated as collapses replace triangles.</summary>
         public NativeArray<float> TriangleClearance;
+        /// <summary>The mesh's layers in each live frame, empty when the clearance rule is off or nothing a frame moves comes near another layer. See <see cref="KeyedClearance"/>.</summary>
+        public KeyedClearance Keyed;
 
         /// <summary>The mesh's bends; see <see cref="Decimation.Bends"/>. Empty arrays when there are none.</summary>
         public Bends Bends;
@@ -99,6 +101,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
         CollapseJob _in;
         bool _shading;
         bool _clearance;
+        bool _keyed;
         bool _bent;
         long _refused;
 
@@ -163,6 +166,7 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
             _in = job;
             _shading = job.NormalField.Length > 0;
             _clearance = job.Surface.Nodes.Length > 0;
+            _keyed = _clearance && job.Keyed.Active;
             _bent = job.Bends.Active;
             _refused = 0;
             _live = job.LiveTriangles;
@@ -688,6 +692,11 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
                 _refused++;
                 return false;
             }
+            if (_keyed && (!KeyedClearanceHolds(c.U1, c.V1) || c.U2 >= 0 && !KeyedClearanceHolds(c.U2, c.V2)))
+            {
+                _refused++;
+                return false;
+            }
             if (_clearance && _bent && _in.Settings.Bend.ClearanceShare > 0f && c.Bend > 0f && !BendClearanceHolds(c))
             {
                 _refused++;
@@ -750,6 +759,56 @@ namespace Ryan6Vrc.MeshOptimizer.Core.Decimation
             }
             return !touches || CrossingHolds(u, v);
         }
+
+        /// <summary>
+        /// The clearance rule in each live frame (see <see cref="KeyedClearance"/>): where a frame acts near a triangle the
+        /// collapse of u onto v makes, the triangle, its corners moved as the frame moves them, may come no nearer a triangle
+        /// of another layer in that frame than (1 - Share) of the gap there, as at rest. Where the frame leaves the layers
+        /// touching or crossing around its corners there is no gap to keep in it, and the frame does not judge it.
+        /// </summary>
+        bool KeyedClearanceHolds(int u, int v)
+        {
+            var keyed = _in.Keyed;
+            var keep = 1f - _in.Settings.Clearance.Share;
+            var reach = _in.Settings.Clearance.Reach;
+            var ov = _in.Origin[v];
+            for (var c = _firstCorner[u]; c != -1; c = _cornerNext[c])
+            {
+                var t = c / 3;
+                if (_alive[t] == 0) continue;
+                var tri = _in.Triangles[t];
+                if (tri.x == v || tri.y == v || tri.z == v) continue;
+                var k = c - t * 3;
+                var ox = _in.Origin[tri[(k + 1) % 3]];
+                var oy = _in.Origin[tri[(k + 2) % 3]];
+                var layer = _in.TriangleLayer[t];
+                // The frames any corner's region holds, merged in ascending order. A corner outside a frame's region is
+                // beyond the reach of all the frame moves: it proves nothing about the triangle's clearance there (0) and
+                // leaves the gap on its side to the corners inside (the reach).
+                int iv = keyed.Start[ov], ev = keyed.Start[ov + 1];
+                int ix = keyed.Start[ox], ex = keyed.Start[ox + 1];
+                int iy = keyed.Start[oy], ey = keyed.Start[oy + 1];
+                while (iv < ev || ix < ex || iy < ey)
+                {
+                    var f = math.min(iv < ev ? keyed.Frame[iv] : int.MaxValue, math.min(ix < ex ? keyed.Frame[ix] : int.MaxValue, iy < ey ? keyed.Frame[iy] : int.MaxValue));
+                    float cv = 0f, cx = 0f, cy = 0f, least = reach;
+                    if (iv < ev && keyed.Frame[iv] == f) { cv = keyed.Vertex[iv]; least = math.min(least, keyed.Star[iv]); iv++; }
+                    if (ix < ex && keyed.Frame[ix] == f) { cx = keyed.Vertex[ix]; least = math.min(least, keyed.Star[ix]); ix++; }
+                    if (iy < ey && keyed.Frame[iy] == f) { cy = keyed.Vertex[iy]; least = math.min(least, keyed.Star[iy]); iy++; }
+                    if (!(least > 0f)) continue;
+                    var pv = _in.Positions[ov] + KeyedDelta(ov, f);
+                    var px = _in.Positions[ox] + KeyedDelta(ox, f);
+                    var py = _in.Positions[oy] + KeyedDelta(oy, f);
+                    var edge = math.max(math.distance(pv, px), math.max(math.distance(px, py), math.distance(py, pv)));
+                    var most = keep * math.min(reach, edge / (1f - keep));
+                    if (ClearanceBound.Of(pv, px, py, cv, cx, cy) >= most) continue;
+                    if (keyed.Surface(f).AnyWithin(pv, px, py, layer, keep, least)) return false;
+                }
+            }
+            return true;
+        }
+
+        float3 KeyedDelta(int o, int frame) => DeltaLookup.Find(_in.DeltaStart, _in.DeltaFrame, _in.DeltaValue, o, frame);
 
         /// <summary>
         /// Where the surface already touches or crosses another layer there is no clearance to keep, and the rule
