@@ -4,10 +4,11 @@ using nadena.dev.ndmf;
 [assembly: ExportsPlugin(typeof(Ryan6Vrc.MeshOptimizer.OrderProbes.TextureCompressorProbe))]
 [assembly: ExportsPlugin(typeof(Ryan6Vrc.MeshOptimizer.OrderProbes.TexTransToolProbe))]
 
-// Stand-ins, under the qualified names of the plugins the optimizer must run before, for a test venue that has
-// none of them installed. NDMF breaks ties between unconstrained passes by plugin type name, and this namespace
-// sorts before the optimizer's own, so each probe would run first unless the optimizer's constraint holds. They
-// exist only where this package's tests compile.
+// Stand-ins, under the qualified names of the plugins the optimizer must run before, for this test project, which has
+// none of them installed. NDMF breaks ties between unconstrained passes by plugin type name, and this namespace sorts
+// before the optimizer's own, so each probe would run first unless the optimizer's constraint holds. They live here and
+// not in the package's tests because in a project that has the real plugins, two plugins of one qualified name abort
+// every avatar build.
 namespace Ryan6Vrc.MeshOptimizer.OrderProbes
 {
     internal sealed class AvatarOptimizerProbe : Plugin<AvatarOptimizerProbe>

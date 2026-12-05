@@ -1,0 +1,38 @@
+{
+  "dependencies": {
+    "com.vrchat.base": {
+      "version": "3.11.0-beta.1"
+    },
+    "com.vrchat.avatars": {
+      "version": "3.11.0-beta.1"
+    },
+    "nadena.dev.ndmf": {
+      "version": "1.15.1"
+    },
+    "nadena.dev.modular-avatar": {
+      "version": "1.19.1"
+    }
+  },
+  "locked": {
+    "com.vrchat.base": {
+      "version": "3.11.0-beta.1",
+      "dependencies": {}
+    },
+    "com.vrchat.avatars": {
+      "version": "3.11.0-beta.1",
+      "dependencies": {
+        "com.vrchat.base": "3.11.0-beta.1"
+      }
+    },
+    "nadena.dev.ndmf": {
+      "version": "1.15.1",
+      "dependencies": {}
+    },
+    "nadena.dev.modular-avatar": {
+      "version": "1.19.1",
+      "dependencies": {
+        "nadena.dev.ndmf": ">=1.15.0-beta.1 <2.0.0-a"
+      }
+    }
+  }
+}
