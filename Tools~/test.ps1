@@ -20,7 +20,7 @@
 param(
   [string]$Filter = '',
   [string]$Unity = '',
-  [int]$TimeoutSec = 1800,
+  [ValidateRange(1, 86400)][int]$TimeoutSec = 1800,
   [switch]$AllowSkips
 )
 $ErrorActionPreference = 'Stop'
@@ -42,6 +42,17 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $results = Join-Path $out "results-$stamp.xml"
 $log = Join-Path $out "editor-$stamp.log"
 
+# Runs the Editor with each argument passed as it is, and returns its exit code, or $null when it was killed at the
+# timeout.
+function Invoke-Unity([string[]]$arguments) {
+  $start = [Diagnostics.ProcessStartInfo]::new($Unity)
+  $start.UseShellExecute = $false
+  foreach ($a in $arguments) { $start.ArgumentList.Add($a) }
+  $process = [Diagnostics.Process]::Start($start)
+  if (-not $process.WaitForExit($TimeoutSec * 1000)) { $process.Kill($true); return $null }
+  return $process.ExitCode
+}
+
 # Unity's runner runs [Explicit] tests in an unfiltered run, so a whole run excludes the measurement fixtures by name:
 # a leading "!" makes a -testFilter regex exclude what it matches, and this one matches the methods of a fixture whose
 # name ends in Benchmark.
@@ -49,23 +60,22 @@ if (-not $Filter) { $Filter = '!Benchmark\.\w+(\(|$)'; Write-Host '[test] whole 
 
 $before = @(& git -C $root status --porcelain --untracked-files=all)
 
-# A test run that is also the project's first import finds none of the package's localization files, so a fresh
-# project is imported by an Editor run of its own first.
-if (-not (Test-Path -LiteralPath (Join-Path $project 'Library'))) {
+# A test run that is also the project's first import finds none of the package's localization files, so the project
+# is imported by an Editor run of its own until one has finished, which the marker records.
+$imported = Join-Path $project 'Library/mesh-optimizer-imported'
+if (-not (Test-Path -LiteralPath $imported)) {
   Write-Host "[test] first import of $project"
-  $import = Start-Process -FilePath $Unity -ArgumentList @('-batchmode', '-quit', '-projectPath', "`"$project`"", '-logFile', "`"$(Join-Path $out "import-$stamp.log")`"") -PassThru -NoNewWindow
-  if (-not $import.WaitForExit($TimeoutSec * 1000)) { $import.Kill($true); Write-Host "[test] FAIL: the first import did not finish within $TimeoutSec s"; exit 3 }
+  $importLog = Join-Path $out "import-$stamp.log"
+  $code = Invoke-Unity @('-batchmode', '-quit', '-projectPath', $project, '-logFile', $importLog)
+  if ($null -eq $code) { Write-Host "[test] FAIL: the first import did not finish within $TimeoutSec s; its log is $importLog"; exit 3 }
+  if ($code -ne 0) { Write-Host "[test] FAIL: the first import exited $code; its log is $importLog"; exit 3 }
+  New-Item -ItemType File -Force -Path $imported | Out-Null
 }
 
-$unityArgs = @('-batchmode', '-projectPath', "`"$project`"", '-runTests', '-testPlatform', 'EditMode',
-               '-assemblyNames', $assembly, '-testFilter', "`"$Filter`"", '-testResults', "`"$results`"", '-logFile', "`"$log`"")
 Write-Host "[test] Unity $version on $project"
-$process = Start-Process -FilePath $Unity -ArgumentList $unityArgs -PassThru -NoNewWindow
-if (-not $process.WaitForExit($TimeoutSec * 1000)) {
-  $process.Kill($true)
-  Write-Host "[test] FAIL: no result within $TimeoutSec s; the Editor log is $log"
-  exit 3
-}
+$code = Invoke-Unity @('-batchmode', '-projectPath', $project, '-runTests', '-testPlatform', 'EditMode',
+                       '-assemblyNames', $assembly, '-testFilter', $Filter, '-testResults', $results, '-logFile', $log)
+if ($null -eq $code) { Write-Host "[test] FAIL: no result within $TimeoutSec s; the Editor log is $log"; exit 3 }
 
 # Unity writes a .meta beside every new file in a package installed from disk. An uncommitted one gets a fresh GUID in
 # the next project that imports the package, so name them.
@@ -73,14 +83,21 @@ $new = @(@(& git -C $root status --porcelain --untracked-files=all) | Where-Obje
 if ($new.Count -gt 0) { Write-Warning ("the run wrote into this tree; commit any .meta among these so its GUID holds:`n  " + ($new -join "`n  ")) }
 
 if (-not (Test-Path -LiteralPath $results)) {
-  Write-Host "[test] FAIL: Unity exited $($process.ExitCode) without writing results; a compile error stops a run before its tests. The Editor log is $log"
+  Write-Host "[test] FAIL: Unity exited $code without writing results; a compile error stops a run before its tests. The Editor log is $log"
   exit 2
 }
 $run = ([xml](Get-Content -LiteralPath $results -Raw)).'test-run'
 $total, $passed, $failed, $skipped, $inconclusive = 'total', 'passed', 'failed', 'skipped', 'inconclusive' | ForEach-Object { [int]$run.$_ }
-Write-Host "[test] $passed of $total passed, $failed failed, $skipped skipped, $inconclusive inconclusive; results $results"
+Write-Host "[test] $passed of $total passed, $failed failed, $skipped skipped, $inconclusive inconclusive; run $($run.result), Unity exited $code; results $results"
 if ($total -eq 0) { Write-Host "[test] FAIL: no test ran; the filter matched nothing or $assembly did not compile. The Editor log is $log"; exit 2 }
 if ($failed -gt 0) { exit 2 }
 if (($skipped + $inconclusive) -gt 0 -and -not $AllowSkips) { Write-Host '[test] FAIL: a skipped or inconclusive test is not a pass; -AllowSkips accepts them.'; exit 6 }
 if ($passed + $skipped + $inconclusive -ne $total) { Write-Host '[test] FAIL: the counts do not add up to the total.'; exit 2 }
+# The counts come from the outcomes recorded, so a run that stopped early can still add up. Unity exits 0 when every
+# test passed and 2 when a test failed or was inconclusive; anything else, or a run whose result is not a pass, failed.
+$skipsOnly = $AllowSkips -and ($skipped + $inconclusive) -gt 0
+if (-not ($code -eq 0 -or ($code -eq 2 -and $skipsOnly)) -or "$($run.result)" -like 'Failed*') {
+  Write-Host "[test] FAIL: Unity exited $code and the run's result is $($run.result); the Editor log is $log"
+  exit 2
+}
 exit 0

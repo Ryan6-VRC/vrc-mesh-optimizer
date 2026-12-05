@@ -120,20 +120,25 @@ namespace Ryan6Vrc.MeshOptimizer.Tests.Integration
         }
 
         static readonly string[] Probed = { "com.anatawa12.avatar-optimizer", "dev.limitex.avatar-compressor.texture", "net.rs64.tex-trans-tool" };
-        static readonly string[] ProbeTypes =
-        {
-            "Ryan6Vrc.MeshOptimizer.OrderProbes.AvatarOptimizerProbe",
-            "Ryan6Vrc.MeshOptimizer.OrderProbes.TextureCompressorProbe",
-            "Ryan6Vrc.MeshOptimizer.OrderProbes.TexTransToolProbe",
-        };
+
+        // The probes' plugin types, read from their assembly in the test project, which this one cannot reference.
+        static System.Type[] ProbeTypes() => System.AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name == "MeshOptimizerTestProject.OrderProbes")
+            .SelectMany(assembly => assembly.GetCustomAttributes(typeof(ExportsPlugin), false).Cast<ExportsPlugin>())
+            .Select(export => export.PluginType)
+            .ToArray();
 
         // Without the constraints each probe would run first, which is what makes the order above a test of them.
         [Test]
         public void TheProbes_SortBeforeThePlugin_AndModularAvatarAfterIt()
         {
+            var probes = ProbeTypes();
+            if (probes.Length == 0)
+                Assert.Inconclusive("the order probes are absent; they are in TestProject~");
+            Assert.That(probes, Has.Length.EqualTo(Probed.Length), "one probe for each plugin the optimizer runs before");
             var ours = typeof(MeshOptimizerPlugin).FullName;
-            foreach (var probe in ProbeTypes)
-                Assert.That(string.CompareOrdinal(probe, ours), Is.LessThan(0), probe);
+            foreach (var probe in probes)
+                Assert.That(string.CompareOrdinal(probe.FullName, ours), Is.LessThan(0), probe.FullName);
             Assert.That(string.CompareOrdinal("nadena.dev.modular_avatar.core.editor.plugin.PluginDefinition", ours), Is.GreaterThan(0));
         }
 

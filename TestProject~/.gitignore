@@ -3,6 +3,10 @@
 !/.gitignore
 
 !/Assets/
+/Assets/*
+!/Assets/OrderProbes/
+!/Assets/OrderProbes.meta
+
 !/Packages/
 /Packages/*
 !/Packages/manifest.json
@@ -11,7 +15,3 @@
 !/ProjectSettings/
 /ProjectSettings/*
 !/ProjectSettings/ProjectVersion.txt
-
-# The VRChat SDK writes XR settings assets here on import.
-/Assets/XR/
-/Assets/XR.meta

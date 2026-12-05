@@ -12,7 +12,7 @@ Mesh Optimizer is a non-destructive plugin for [NDMF](https://github.com/bdunder
 - VRChat Avatars SDK
 - NDMF 1.14.8 or newer
 
-The package depends on Unity's Burst, Collections and Mathematics packages at the versions the VRChat SDK already requires, so installing it does not upgrade anything else in your project.
+The package depends on Unity's Burst, Collections and Mathematics packages at versions no newer than the VRChat SDK requires, so installing it does not upgrade anything else in your project.
 
 ### Install from a git URL
 
