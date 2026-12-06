@@ -8,11 +8,11 @@ Mesh Optimizer is a non-destructive plugin for [NDMF](https://github.com/bdunder
 
 ### Requirements
 
-- Unity 2022.3
+- Unity 6
 - VRChat Avatars SDK
 - NDMF 1.14.8 or newer
 
-The package depends on Unity's Burst, Collections and Mathematics packages at the versions the VRChat SDK already requires, so installing it does not upgrade anything else in your project.
+The package depends on Unity's Burst, Collections and Mathematics packages at versions no newer than the VRChat SDK requires, so installing it does not upgrade anything else in your project.
 
 ### Install from a git URL
 
@@ -117,6 +117,10 @@ Building the same avatar with the same package commit writes the same meshes on 
 - A renderer counts as unused when it starts off, disabled or under an inactive GameObject, and no animation switches it or that GameObject on. An optimizer that deletes unused renderers can still keep one of these, such as one listed in d4rk Avatar Optimizer's exclusions, a skinned renderer d4rk keeps because another shares its mesh while **Allow Mesh Data Duplication** is off, or one another component depends on; it then ships uncounted.
 - A triangle-count target is not guaranteed to be reachable. The face floor, locked vertices, exclusions, skipped meshes, layer clearance and Max error can stop the reduction first.
 - A mesh that cannot be read in Play mode is left unchanged there. An upload build can read it even when the model's Read/Write option is off.
+
+## Running the tests
+
+The EditMode tests run in `TestProject~`, a Unity project in this repository that installs the package from the working tree. `pwsh Tools~/test.ps1` installs its VRChat packages with [vrc-get](https://github.com/vrc-get/vrc-get), runs the suite headless in the Unity version the project names, and exits 0 only when every test passes. Its header lists what it needs. To run tests from Unity's Test Runner window instead, open `TestProject~` in the Unity Hub after running `vrc-get resolve --project TestProject~` once.
 
 ## Credits
 

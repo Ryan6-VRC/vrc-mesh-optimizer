@@ -1,0 +1,17 @@
+# Everything Unity and vrc-get generate here stays untracked unless a line below names it.
+/*
+!/.gitignore
+
+!/Assets/
+/Assets/*
+!/Assets/OrderProbes/
+!/Assets/OrderProbes.meta
+
+!/Packages/
+/Packages/*
+!/Packages/manifest.json
+!/Packages/vpm-manifest.json
+
+!/ProjectSettings/
+/ProjectSettings/*
+!/ProjectSettings/ProjectVersion.txt

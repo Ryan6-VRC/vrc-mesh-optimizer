@@ -5,7 +5,6 @@ using nadena.dev.ndmf;
 using NUnit.Framework;
 using Ryan6Vrc.MeshOptimizer.Extraction;
 using Ryan6Vrc.MeshOptimizer.Gate;
-using Ryan6Vrc.MeshOptimizer.OrderProbes;
 using Ryan6Vrc.MeshOptimizer.Pipeline;
 using Ryan6Vrc.MeshOptimizer.Plugin;
 using Ryan6Vrc.MeshOptimizer.Runtime;
@@ -17,8 +16,10 @@ using static Ryan6Vrc.MeshOptimizer.Tests.Integration.AvatarFixture;
 namespace Ryan6Vrc.MeshOptimizer.Tests.Integration
 {
     // One synthetic avatar through NDMF's real processing: the plugin is found, its pass runs in Optimizing in the
-    // order it declares against Modular Avatar (installed here) and the probes, the mesh it writes is on the renderer,
-    // and the component is gone.
+    // order it declares against Modular Avatar and the order probes, the mesh it writes is on the renderer, and the
+    // component is gone. The probes are in the test project, TestProject~/Assets/OrderProbes, and not in this
+    // package: they take the qualified names of real plugins, which would collide with those plugins in any other
+    // project that compiles these tests.
     public class PluginTests
     {
         AvatarFixture a;
@@ -112,16 +113,31 @@ namespace Ryan6Vrc.MeshOptimizer.Tests.Integration
             var ours = passes.IndexOf(MeshOptimizerPass.Instance.DisplayName);
             Assert.That(ours, Is.GreaterThanOrEqualTo(0), "the pass ran in Optimizing: " + string.Join(", ", passes));
             Assert.That(passes.IndexOf("GCGameObjectsPluginPass"), Is.InRange(0, ours - 1), "after Modular Avatar: " + string.Join(", ", passes));
-            foreach (var probe in new[] { "com.anatawa12.avatar-optimizer", "dev.limitex.avatar-compressor.texture", "net.rs64.tex-trans-tool" })
+            if (!passes.Any(p => p.StartsWith("Order probe: ")))
+                Assert.Inconclusive("the order probes are absent; the order against later plugins is checked in TestProject~");
+            foreach (var probe in Probed)
                 Assert.That(passes.IndexOf("Order probe: " + probe), Is.GreaterThan(ours), $"before {probe}: " + string.Join(", ", passes));
         }
+
+        static readonly string[] Probed = { "com.anatawa12.avatar-optimizer", "dev.limitex.avatar-compressor.texture", "net.rs64.tex-trans-tool" };
+
+        // The probes' plugin types, read from their assembly in the test project, which this one cannot reference.
+        static System.Type[] ProbeTypes() => System.AppDomain.CurrentDomain.GetAssemblies()
+            .Where(assembly => assembly.GetName().Name == "MeshOptimizerTestProject.OrderProbes")
+            .SelectMany(assembly => assembly.GetCustomAttributes(typeof(ExportsPlugin), false).Cast<ExportsPlugin>())
+            .Select(export => export.PluginType)
+            .ToArray();
 
         // Without the constraints each probe would run first, which is what makes the order above a test of them.
         [Test]
         public void TheProbes_SortBeforeThePlugin_AndModularAvatarAfterIt()
         {
+            var probes = ProbeTypes();
+            if (probes.Length == 0)
+                Assert.Inconclusive("the order probes are absent; they are in TestProject~");
+            Assert.That(probes, Has.Length.EqualTo(Probed.Length), "one probe for each plugin the optimizer runs before");
             var ours = typeof(MeshOptimizerPlugin).FullName;
-            foreach (var probe in new[] { typeof(AvatarOptimizerProbe), typeof(TextureCompressorProbe), typeof(TexTransToolProbe) })
+            foreach (var probe in probes)
                 Assert.That(string.CompareOrdinal(probe.FullName, ours), Is.LessThan(0), probe.FullName);
             Assert.That(string.CompareOrdinal("nadena.dev.modular_avatar.core.editor.plugin.PluginDefinition", ours), Is.GreaterThan(0));
         }
